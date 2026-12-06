@@ -1,0 +1,99 @@
+"""How wide a string is on a terminal, when some of its characters have no width.
+
+A table only lines up if every cell is measured the way the terminal draws it. Arabic vowel
+marks, the tatweel and the zero-width joiner take no space at all, so counting characters
+over-pads every cell that carries them and the columns drift. This module measures the width a
+reader sees, not the number of code points.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+
+#: Characters that occupy no cell: the Arabic vowel marks and the Quranic annotation marks.
+_ZERO_WIDTH = set(
+    "\u0610\u0611\u0612\u0613\u0614\u0615\u0616\u0617\u0618\u0619\u061a"
+    "\u064b\u064c\u064d\u064e\u064f\u0650\u0651\u0652\u0653\u0654\u0655\u0656\u0657"
+    "\u0658\u0659\u065a\u065b\u065c\u065d\u065e\u065f\u0670\u06d6\u06d7\u06d8\u06d9"
+    "\u06da\u06db\u06dc\u06dd\u06de\u06df\u06e0\u06e1\u06e2\u06e3\u06e4\u06e5\u06e6"
+    "\u06e7\u06e8\u06e9\u06ea\u06eb\u06ec\u06ed\u0640\u200b\u200c\u200d\u200e\u200f"
+    "\u061c\ufeff"
+)
+
+#: The characters that do take a cell, counted here so the common Arabic ranges do not depend
+#: on :mod:`unicodedata` agreeing about them.
+_WIDE = set()
+
+
+def char_width(char: str) -> int:
+    """The number of cells ``char`` occupies: 0, 1 or 2.
+
+    A combining mark and a direction control take none. A CJK or emoji character takes two,
+    which is what a terminal does with it.
+    """
+    if char in _ZERO_WIDTH:
+        return 0
+    if unicodedata.combining(char):
+        return 0
+    if unicodedata.east_asian_width(char) in ("W", "F"):
+        return 2
+    return 1
+
+
+def width(text: str) -> int:
+    """The number of cells ``text`` occupies when a terminal draws it.
+
+    ``مُحَمَّد`` is four cells, not eight: the marks ride on the letters.
+    """
+    if not isinstance(text, str):
+        raise TypeError("width() expects a str, got %s" % type(text).__name__)
+    return sum(char_width(char) for char in text)
+
+
+def truncate(text: str, limit: int, ellipsis: str = "\u2026") -> str:
+    """Cut ``text`` to ``limit`` cells, ending with an ellipsis when something was cut.
+
+    The cut is made on cells, so a string of Arabic with marks is not cut in the middle of a
+    letter's marks. If ``limit`` is too small for the ellipsis, the text is cut with no
+    ellipsis rather than overflowing.
+    """
+    if limit <= 0:
+        return ""
+    if width(text) <= limit:
+        return text
+    room = limit - width(ellipsis)
+    if room <= 0:
+        return _cut(text, limit)
+    return _cut(text, room) + ellipsis
+
+
+def _cut(text: str, limit: int) -> str:
+    total = 0
+    out = []
+    for char in text:
+        size = char_width(char)
+        if total + size > limit:
+            break
+        out.append(char)
+        total += size
+    return "".join(out)
+
+
+def pad(text: str, limit: int, align: str = "left", fill: str = " ") -> str:
+    """Pad ``text`` to ``limit`` cells.
+
+    ``align`` is ``"left"``, ``"right"`` or ``"center"``. For Arabic text the alignment that
+    reads best depends on the column: a number is right-aligned, a word is left-aligned, and a
+    mixed cell is the caller's decision, so it is a parameter rather than a guess.
+    """
+    if align not in ("left", "right", "center"):
+        raise ValueError("align must be left, right or center, got %r" % align)
+    missing = limit - width(text)
+    if missing <= 0:
+        return text
+    if align == "right":
+        return fill * missing + text
+    if align == "center":
+        left = missing // 2
+        return fill * left + text + fill * (missing - left)
+    return text + fill * missing

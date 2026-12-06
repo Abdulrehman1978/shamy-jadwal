@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shamy-jadwal"
+version = "0.1.0"
+description = "Tables that line up with Arabic in them, and CSV files Excel can open: display width, alignment and UTF-8 with a byte order mark. Pure Python."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Omar Elshamy" }]
+requires-python = ">=3.8"
+keywords = ["arabic", "table", "csv", "rtl", "terminal", "excel", "i18n", "text"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Natural Language :: Arabic",
+    "Topic :: Text Processing :: Linguistic",
+]
+
+[project.urls]
+Homepage = "https://github.com/omarelshamy25x/shamy-jadwal"
+Source = "https://github.com/omarelshamy25x/shamy-jadwal"
+Issues = "https://github.com/omarelshamy25x/shamy-jadwal/issues"
+
+[project.scripts]
+shamy-jadwal = "shamy_jadwal.__main__:main"
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[tool.setuptools]
+packages = ["shamy_jadwal"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

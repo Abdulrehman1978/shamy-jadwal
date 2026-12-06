@@ -1,0 +1,248 @@
+"""Tests for the display width, the table rendering and the CSV handling."""
+
+import os
+import subprocess
+import sys
+
+import pytest
+
+import shamy_jadwal
+from shamy_jadwal import (
+    BOM,
+    char_width,
+    column_widths,
+    detect_encoding,
+    has_bom,
+    pad,
+    read_csv,
+    table,
+    to_csv_text,
+    truncate,
+    width,
+    write_csv,
+)
+
+ENV = dict(os.environ, PYTHONIOENCODING="utf-8")
+VOCALISED = "\u0645\u064f\u062d\u064e\u0645\u064e\u0651\u062f"  # مُحَمَّد
+BARE = "\u0645\u062d\u0645\u062f"  # محمد
+
+
+def _run(*args, **kwargs):
+    """Run the CLI as UTF-8 in both directions, whatever the platform default is."""
+    kwargs.pop("text", None)
+    return subprocess.run(*args, env=ENV, encoding="utf-8", errors="replace", **kwargs)
+
+
+# --- width -----------------------------------------------------------------
+
+
+def test_arabic_letters_take_one_cell_each():
+    assert width(BARE) == 4
+
+
+def test_the_vowel_marks_take_no_cell():
+    assert width(VOCALISED) == 4
+
+
+def test_a_direction_control_takes_no_cell():
+    assert width("\u200f") == 0
+    assert char_width("\u200f") == 0
+
+
+def test_a_cjk_character_takes_two_cells():
+    assert char_width("\u4e2d") == 2
+
+
+def test_latin_text_is_measured_normally():
+    assert width("hello") == 5
+
+
+def test_width_rejects_a_non_string():
+    with pytest.raises(TypeError):
+        width(5)
+
+
+def test_padding_fills_to_the_requested_width():
+    assert width(pad(BARE, 10)) == 10
+    assert pad(BARE, 10).startswith(BARE)
+
+
+def test_padding_can_go_to_the_right_or_the_centre():
+    assert pad(BARE, 6, "right") == "  " + BARE
+    assert pad(BARE, 6, "center") == " " + BARE + " "
+
+
+def test_padding_an_unknown_alignment_is_an_error():
+    with pytest.raises(ValueError):
+        pad(BARE, 6, "middle")
+
+
+def test_padding_a_longer_string_changes_nothing():
+    assert pad("hello", 2) == "hello"
+
+
+def test_truncating_cuts_on_cells_and_marks_the_cut():
+    cut = truncate("\u0645\u062d\u0645\u062f \u0639\u0644\u064a \u062d\u0633\u0646", 8)
+    assert width(cut) <= 8
+    assert cut.endswith("\u2026")
+
+
+def test_truncating_a_string_that_fits_changes_nothing():
+    assert truncate(BARE, 8) == BARE
+
+
+def test_truncating_to_zero_or_less_gives_nothing():
+    assert truncate(BARE, 0) == ""
+    assert truncate(BARE, -3) == ""
+
+
+# --- the table -------------------------------------------------------------
+
+
+ROWS = [["محمد", "٣", "القاهرة"], ["أحمد", "١٢", "الإسكندرية"]]
+
+
+def test_every_line_of_a_plain_table_is_the_same_width():
+    rendered = table(ROWS, headers=["الاسم", "العدد", "المدينة"])
+    lengths = {width(line) for line in rendered.splitlines()}
+    assert len(lengths) == 1, rendered
+
+
+def test_a_boxed_table_has_a_border():
+    rendered = table(ROWS, style="box")
+    assert rendered.splitlines()[0].startswith("\u250c")
+    assert rendered.splitlines()[-1].startswith("\u2514")
+
+
+def test_a_number_can_be_right_aligned_and_a_word_left():
+    rendered = table(ROWS, aligns=["left", "right", "left"])
+    second_line = rendered.splitlines()[1]
+    assert second_line.index("١٢") > second_line.index("أحمد")
+
+
+def test_the_columns_are_as_wide_as_their_widest_cell():
+    assert column_widths(ROWS) == [4, 2, 10]
+
+
+def test_max_width_caps_a_column():
+    rendered = table([["\u0627\u0644\u0625\u0633\u0643\u0646\u062f\u0631\u064a\u0629"]], max_width=6)
+    assert width(rendered) <= 6
+
+
+def test_a_table_with_no_rows_is_empty():
+    assert table([]) == ""
+
+
+def test_an_unknown_style_is_an_error():
+    with pytest.raises(ValueError):
+        table(ROWS, style="fancy")
+
+
+def test_the_wrong_number_of_alignments_is_an_error():
+    with pytest.raises(ValueError):
+        table(ROWS, aligns=["left", "right"])
+
+
+def test_short_rows_are_padded_to_the_widest_row():
+    rendered = table([["a", "b"], ["c"]])
+    assert len(rendered.splitlines()) == 2
+
+
+# --- csv -------------------------------------------------------------------
+
+
+def test_a_written_csv_starts_with_a_byte_order_mark(tmp_path):
+    path = tmp_path / "out.csv"
+    write_csv(path, ROWS)
+    assert has_bom(path)
+    assert path.read_bytes().startswith(b"\xef\xbb\xbf")
+
+
+def test_a_written_csv_reads_back_the_same(tmp_path):
+    path = tmp_path / "out.csv"
+    write_csv(path, ROWS, headers=["الاسم", "العدد", "المدينة"])
+    rows = read_csv(path)
+    assert rows[0] == ["الاسم", "العدد", "المدينة"]
+    assert rows[1] == ["محمد", "٣", "القاهرة"]
+
+
+def test_the_bom_can_be_left_off(tmp_path):
+    path = tmp_path / "out.csv"
+    write_csv(path, ROWS, bom=False)
+    assert not has_bom(path)
+
+
+def test_a_utf8_file_without_a_bom_is_detected(tmp_path):
+    path = tmp_path / "plain.csv"
+    path.write_text("a,b\n1,2\n", encoding="utf-8")
+    assert detect_encoding(path.read_bytes()) == "utf-8"
+
+
+def test_a_file_with_a_bom_is_named_as_such():
+    assert detect_encoding(BOM.encode("utf-8") + b"a,b\n") == "utf-8-sig"
+
+
+def test_the_legacy_arabic_code_page_is_detected_and_read(tmp_path):
+    path = tmp_path / "legacy.csv"
+    path.write_bytes("\u0645\u062d\u0645\u062f,\u0623\u062d\u0645\u062f\n".encode("cp1256"))
+    assert detect_encoding(path.read_bytes()) == "cp1256"
+    assert read_csv(path)[0] == ["محمد", "أحمد"]
+
+
+def test_csv_text_can_be_produced_without_a_file():
+    text = to_csv_text([["a", "b"]], bom=True)
+    assert text.startswith(BOM)
+    assert text.endswith("\r\n")
+
+
+def test_a_csv_with_a_quoted_comma_survives(tmp_path):
+    path = tmp_path / "q.csv"
+    write_csv(path, [["a,b", "c"]])
+    assert read_csv(path)[0] == ["a,b", "c"]
+
+
+# --- the package -----------------------------------------------------------
+
+
+def test_the_docstring_examples_run():
+    import doctest
+
+    failures = doctest.testmod(shamy_jadwal)
+    assert failures.failed == 0
+
+
+def test_the_version_is_declared():
+    assert shamy_jadwal.__version__ == "0.1.0"
+
+
+# --- command line ----------------------------------------------------------
+
+
+def test_the_cli_measures_width():
+    out = _run([sys.executable, "-m", "shamy_jadwal", "--width", VOCALISED], capture_output=True, check=True)
+    assert out.stdout.strip() == "4"
+
+
+def test_the_cli_renders_a_csv_as_a_table(tmp_path):
+    path = tmp_path / "data.csv"
+    write_csv(path, ROWS, headers=["الاسم", "العدد", "المدينة"])
+    out = _run([sys.executable, "-m", "shamy_jadwal", "--table", str(path), "--headers"], capture_output=True, check=True)
+    assert "محمد" in out.stdout
+    assert len({width(line) for line in out.stdout.strip().splitlines()}) == 1
+
+
+def test_the_cli_reports_the_encoding(tmp_path):
+    path = tmp_path / "data.csv"
+    write_csv(path, ROWS)
+    out = _run([sys.executable, "-m", "shamy_jadwal", "--check-csv", str(path)], capture_output=True, check=True)
+    assert "utf-8-sig" in out.stdout
+    assert "bom: yes" in out.stdout
+
+
+def test_the_cli_fixes_a_csv(tmp_path):
+    source = tmp_path / "plain.csv"
+    target = tmp_path / "fixed.csv"
+    source.write_text("محمد,3\n", encoding="utf-8")
+    out = _run([sys.executable, "-m", "shamy_jadwal", "--fix-csv", str(source), str(target)], capture_output=True, check=True)
+    assert "byte order mark" in out.stdout
+    assert has_bom(target)
