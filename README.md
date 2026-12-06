@@ -1,0 +1,85 @@
+# shamy-jadwal
+
+Tables that line up when the text is Arabic, and CSV files Excel opens without turning it into noise.
+
+Two problems that only show up once the text is Arabic. A table built by counting characters
+drifts, because a vowel mark takes no room on screen but one code point each. A CSV written as
+plain UTF-8 shows Arabic as question marks in Excel on Windows, because Excel reads the system
+code page unless the file starts with a byte order mark.
+
+```python
+>>> from shamy_jadwal import width, table
+>>> width("مُحَمَّد")
+4
+>>> print(table([["محمد", "3"], ["علي", "12"]], headers=["name", "n"], aligns=["left", "right"]))
+name   n
+────  ──
+محمد   3
+علي   12
+```
+
+Pure Python, no dependencies, no network. Python 3.8 and up.
+
+## Install
+
+Not on PyPI yet. Install it from the repository:
+
+```
+pip install git+https://github.com/omarelshamy25x/shamy-jadwal.git
+```
+
+Or clone it and `pip install -e .`. The PyPI name `shamy-jadwal` is not published yet, so
+`pip install shamy-jadwal` fails until the first release.
+
+## What it does
+
+- `width(text)` is how many terminal cells a string takes: Arabic vowel marks, the tatweel, the
+  zero-width joiner and the direction controls count as zero, and a CJK or emoji character counts
+  as two. `char_width(char)` is the same question for one character.
+- `pad(text, limit, align)` and `truncate(text, limit)` fill or cut to a width in cells, so a
+  string with marks is never cut in the middle of a letter's marks.
+- `table(rows, headers=None, aligns=None, style="plain", max_width=None)` renders an aligned
+  table, `style="box"` for a border, and `column_widths()` gives the widths it used.
+- `write_csv(path, rows, headers=None, bom=True)` writes the file Excel needs, starting with the
+  UTF-8 byte order mark and ending lines with `\r\n`. `read_csv(path)` reads that, plain UTF-8,
+  or the legacy Arabic code page `cp1256` that older exports use. `detect_encoding()` and
+  `has_bom()` answer what a file is.
+
+Command line:
+
+```
+$ shamy-jadwal --width "مُحَمَّد"
+4
+$ shamy-jadwal --table data.csv --headers --style box
+$ shamy-jadwal --check-csv data.csv
+$ shamy-jadwal --fix-csv old.csv new.csv
+```
+
+## What it does not do
+
+- **It measures, it does not reorder.** Bidirectional text is the terminal's job. `width()` tells
+  you how much room a string takes; it does not reverse anything, insert direction marks, or make
+  a mixed Arabic/Latin line read correctly in a program that does not support bidi.
+- **The width table is a rule, not the Unicode data file.** A character is wide when
+  `unicodedata.east_asian_width()` says `W` or `F`, which is right for terminals and wrong for
+  the few emoji sequences a terminal renders as one wide glyph. Ambiguous-width characters are
+  counted as one cell, which is the common setting and not the only one.
+- **It does not justify Arabic text.** No kashida insertion, no stretching, no line breaking by
+  Arabic rules.
+- **CSV means the `csv` module.** The delimiter, quote character and dialect are the defaults;
+  there is no sniffing and no schema. A file that needs something else needs `csv` directly.
+- **The byte order mark is a Windows-Excel fix, not a standard.** Some tools dislike a BOM in a
+  CSV. `bom=False` writes without it.
+
+## Tests
+
+```
+python -m pip install pytest
+pytest -q
+```
+
+36 tests, on Python 3.8 to 3.13 and Windows.
+
+## License
+
+MIT.
