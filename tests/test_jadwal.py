@@ -133,6 +133,17 @@ def test_a_table_with_no_rows_is_empty():
     assert table([]) == ""
 
 
+def test_table_accepts_one_shot_row_iterators():
+    rows = (tuple(row) for row in ROWS)
+    assert table(rows, headers=["الاسم", "العدد", "المدينة"]) == table(
+        ROWS, headers=["الاسم", "العدد", "المدينة"]
+    )
+
+
+def test_column_widths_accepts_one_shot_row_iterators():
+    assert column_widths(tuple(row) for row in ROWS) == column_widths(ROWS)
+
+
 def test_an_unknown_style_is_an_error():
     with pytest.raises(ValueError):
         table(ROWS, style="fancy")

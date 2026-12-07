@@ -23,7 +23,12 @@ STYLES = {
 
 
 def _cells(rows):
-    """Every row as a list of strings, and the number of columns."""
+    """Every row as a list of strings, and the number of columns.
+
+    Materialize first because finding the maximum row length and converting rows both traverse
+    the input.
+    """
+    rows = list(rows)  # Width calculation and rendering both need to traverse the rows.
     if not rows:
         return [], 0
     width_count = max(len(row) for row in rows)
@@ -47,7 +52,8 @@ def column_widths(rows, headers=None):
 def table(rows, headers=None, aligns=None, style="plain", max_width=None, fill=" ") -> str:
     """Render ``rows`` as a table.
 
-    ``rows`` is a sequence of sequences; ``headers`` adds a header row with a rule under it.
+    ``rows`` may be any iterable of row sequences; it is materialized so it can be measured and
+    rendered. ``headers`` adds a header row with a rule under it.
     ``aligns`` is one of ``"left"``, ``"right"``, ``"center"`` or a list of them, one per
     column; the default is left. ``max_width`` caps a column and truncates the cells in it with
     an ellipsis, which is what keeps a wide terminal table readable. ``style`` is ``"plain"``
@@ -55,6 +61,7 @@ def table(rows, headers=None, aligns=None, style="plain", max_width=None, fill="
     """
     if style not in STYLES:
         raise ValueError("unknown style %r; use %s" % (style, ", ".join(sorted(STYLES))))
+    rows = list(rows)  # Materialize because column sizing and rendering both traverse it.
     cells, count = _cells(rows)
     if not count:
         return ""
